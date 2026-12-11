@@ -118,7 +118,7 @@ class OrderPdfModule(reactContext: ReactApplicationContext) :
         UiThreadUtil.runOnUiThread {
           try {
             val activity =
-                currentActivity
+                reactApplicationContext.currentActivity
                     ?: throw IOException("Printing requires the app to stay open on screen.")
             val printManager =
                 activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
@@ -626,11 +626,7 @@ class OrderPdfModule(reactContext: ReactApplicationContext) :
 
   private fun ReadableArray.toBillItems(): List<BillItem> =
       (0 until size()).mapNotNull { index ->
-        if (isNull(index)) {
-          return@mapNotNull null
-        }
-
-        val item = getMap(index)
+        val item = getMap(index) ?: return@mapNotNull null
 
         BillItem(
             itemNumber = item.getOptionalString("itemNumber"),

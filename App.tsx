@@ -19,7 +19,7 @@ import { radii, shadowPresets } from './src/theme/shape';
 import { getVehicleIcon } from './src/utils/vehicleIcons';
 import { getDueDate, isDaily } from './src/utils/paymentDue';
 import * as Keychain from 'react-native-keychain';
-import DocumentPicker from 'react-native-document-picker';
+import { errorCodes, isErrorWithCode, pick, types } from '@react-native-documents/picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { registerFcmToken, subscribeToForegroundNotifications } from './src/utils/fcmNotifications';
 import VersionBlocker from './src/components/common/VersionBlocker';
@@ -80,20 +80,20 @@ export default function App() {
           }
         );
       } else if (id === 'gallery') {
-        const res = await DocumentPicker.pick({
-          type: [DocumentPicker.types.images],
+        const res = await pick({
+          type: [types.images],
           allowMultiSelection: false,
         });
         setSlipFile(res[0]);
       } else if (id === 'pdf') {
-        const res = await DocumentPicker.pick({
-          type: [DocumentPicker.types.pdf],
+        const res = await pick({
+          type: [types.pdf],
           allowMultiSelection: false,
         });
         setSlipFile(res[0]);
       }
     } catch (err) {
-      if (!DocumentPicker.isCancel(err)) console.error(err);
+      if (!isErrorWithCode(err) || err.code !== errorCodes.OPERATION_CANCELED) console.error(err);
     }
   };
 

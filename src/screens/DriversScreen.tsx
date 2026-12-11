@@ -6,7 +6,7 @@ import { spacing } from '../theme/spacing';
 import { radii } from '../theme/shape';
 import ScreenHeader from '../components/common/ScreenHeader';
 import EmptyState from '../components/common/EmptyState';
-import DocumentPicker from 'react-native-document-picker';
+import { errorCodes, isErrorWithCode, pick, types } from '@react-native-documents/picker';
 import ImageViewer from '../components/common/ImageViewer';
 
 const DRIVER_DOCS = [
@@ -89,14 +89,14 @@ export default function DriversScreen({ token, apiUrl }: { token: string | null,
           }
         });
       } else if (method === 'gallery') {
-        const res = await DocumentPicker.pick({ type: [DocumentPicker.types.images], allowMultiSelection: false });
+        const res = await pick({ type: [types.images], allowMultiSelection: false });
         setDocFiles(prev => ({ ...prev, [docKey]: res[0] }));
       } else {
-        const res = await DocumentPicker.pick({ type: [DocumentPicker.types.pdf], allowMultiSelection: false });
+        const res = await pick({ type: [types.pdf], allowMultiSelection: false });
         setDocFiles(prev => ({ ...prev, [docKey]: res[0] }));
       }
     } catch (err) {
-      if (!DocumentPicker.isCancel(err)) console.error(err);
+      if (!isErrorWithCode(err) || err.code !== errorCodes.OPERATION_CANCELED) console.error(err);
     }
   };
 
