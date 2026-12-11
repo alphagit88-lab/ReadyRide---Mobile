@@ -17,6 +17,7 @@ import { palette } from './src/theme/colors';
 import { spacing } from './src/theme/spacing';
 import { radii, shadowPresets } from './src/theme/shape';
 import { getVehicleIcon } from './src/utils/vehicleIcons';
+import { getDueDate, isDaily } from './src/utils/paymentDue';
 import * as Keychain from 'react-native-keychain';
 import DocumentPicker from 'react-native-document-picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -40,6 +41,7 @@ export default function App() {
   const [todayStatus, setTodayStatus] = useState<any>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentDateObj, setPaymentDateObj] = useState(new Date());
+  const [paymentDates, setPaymentDates] = useState<string[]>([]); // daily vehicles can pay several days at once
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [slipFile, setSlipFile] = useState<any>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -167,6 +169,7 @@ export default function App() {
     await Keychain.resetGenericPassword();
     setAuthToken(null);
     setCurrentUser(null);
+    setPaymentDates([]);
     setScreen('login');
   };
 
@@ -178,8 +181,13 @@ export default function App() {
       });
       const data = await res.json();
       setTodayStatus(data);
+      if (data.vehicle) {
+        // The vehicle saved at login goes stale when the company edits it.
+        setCurrentUser((prev: any) => prev && { ...prev, vehicle: data.vehicle });
+      }
       if (data.is_assigned && !data.has_paid_today) {
         setPaymentDateObj(new Date());
+        setPaymentDates([formatDateForApi(new Date())]);
         setPaymentAmount(data.amount_due ? String(data.amount_due) : '');
         setSlipFile(null);
       }
@@ -217,10 +225,12 @@ export default function App() {
   useEffect(() => {
     if (paymentDateObj) {
       const dateStr = formatDateForApi(paymentDateObj);
-      const payment = driverPayments.find(p => p.payment_date === dateStr);
+      const dueDate = getDueDate(dateStr, currentUser?.start_date, currentUser?.vehicle?.payment_frequency);
+      const payment = driverPayments.find(p => p.payment_date === dateStr)
+        ?? driverPayments.find(p => p.payment_date === dueDate);
       setDateStatus({ payment: payment || null });
     }
-  }, [paymentDateObj, driverPayments]);
+  }, [paymentDateObj, driverPayments, currentUser]);
 
   // ─── Vehicles ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -270,13 +280,19 @@ export default function App() {
   };
 
   // ─── Payments ──────────────────────────────────────────────────────────────
+  const paysDaily = isDaily(currentUser?.vehicle?.payment_frequency);
+
   const handlePayNow = async () => {
     setIsSubmitting(true);
     try {
-      const dateOnly = formatDateForApi(paymentDateObj);
+      const dates = paysDaily ? paymentDates : [formatDateForApi(paymentDateObj)];
 
       const formData = new FormData();
-      formData.append('payment_date', dateOnly);
+      if (dates.length > 1) {
+        dates.forEach(date => formData.append('payment_dates[]', date));
+      } else {
+        formData.append('payment_date', dates[0]);
+      }
       formData.append('amount', paymentAmount);
 
       if (slipFile) {
@@ -299,6 +315,7 @@ export default function App() {
       if (res.ok) {
         showToast('✓ Payment Submitted', 'Your payment is pending company approval.');
         setSlipFile(null); // Clear the slip
+        setPaymentDates([]);
         checkTodayPaymentStatus(authToken!);
         if (currentUser?.role === 'driver') {
           fetchDriverPayments(authToken!);
@@ -381,6 +398,9 @@ export default function App() {
                 user={currentUser}
                 paymentDateObj={paymentDateObj}
                 setPaymentDateObj={setPaymentDateObj}
+                paymentDates={paysDaily ? paymentDates : undefined}
+                onTogglePaymentDate={date => setPaymentDates(prev => prev.includes(date) ? prev.filter(d => d !== date) : [...prev, date])}
+                payments={driverPayments}
                 slipFile={slipFile}
                 onAttachmentOption={handleAttachmentOption}
                 onPayNow={handlePayNow}

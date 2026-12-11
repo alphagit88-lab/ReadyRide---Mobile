@@ -4,6 +4,8 @@ import { palette } from '../theme/colors';
 import { spacing } from '../theme/spacing';
 import { radii, shadowPresets } from '../theme/shape';
 import { getVehicleIcon } from '../utils/vehicleIcons';
+import { getFrequencyLabel } from '../utils/paymentDue';
+import { PaymentCalendar } from './PaymentsScreen';
 
 export default function DashboardScreen({
   vehicleCount,
@@ -12,6 +14,9 @@ export default function DashboardScreen({
   user,
   paymentDateObj,
   setPaymentDateObj,
+  paymentDates,
+  onTogglePaymentDate,
+  payments = [],
   slipFile,
   onAttachmentOption,
   onPayNow,
@@ -35,6 +40,9 @@ export default function DashboardScreen({
   user: any;
   paymentDateObj?: Date;
   setPaymentDateObj?: (date: Date) => void;
+  paymentDates?: string[]; // set only when several days can be paid at once
+  onTogglePaymentDate?: (date: string) => void;
+  payments?: any[];
   slipFile?: any;
   onAttachmentOption?: (id: string) => void;
   onPayNow?: () => void;
@@ -50,6 +58,11 @@ export default function DashboardScreen({
   const isCompany = user?.role === 'company';
   const vehicle = user?.vehicle;
   const hasPaidToday = !!todayStatus?.has_paid_today;
+  const period = vehicle?.payment_frequency === 'weekly' ? 'this week' : vehicle?.payment_frequency === 'monthly' ? 'this month' : 'today';
+
+  const cannotPay = isSubmitting || (paymentDates
+    ? paymentDates.length === 0
+    : dateStatus?.payment?.status === 'approved' || dateStatus?.payment?.status === 'pending');
 
   const handlePrevDate = () => {
     if (paymentDateObj && setPaymentDateObj) {
@@ -103,10 +116,10 @@ export default function DashboardScreen({
 
             {isDriver && vehicle && (
               <>
-                <Text style={styles.inlineAmount}>Daily: Rs. {parseFloat(vehicle.driver_payment_amount || '0').toFixed(2)}</Text>
+                <Text style={styles.inlineAmount}>{getFrequencyLabel(vehicle.payment_frequency)}: Rs. {parseFloat(vehicle.driver_payment_amount || '0').toFixed(2)}</Text>
                 <View style={[styles.heroStatusChip, hasPaidToday ? styles.heroStatusPaid : styles.heroStatusPending]}>
                   <Text style={styles.heroStatusChipText}>
-                    {todayStatus ? (hasPaidToday ? (todayStatus.payment?.status === 'approved' ? 'Paid today' : 'Pending approval') : 'Unpaid today') : 'Unknown'}
+                    {todayStatus ? (hasPaidToday ? (todayStatus.payment?.status === 'approved' ? `Paid ${period}` : 'Pending approval') : `Unpaid ${period}`) : 'Unknown'}
                   </Text>
                 </View>
               </>
@@ -143,21 +156,23 @@ export default function DashboardScreen({
             <View>
               <View style={styles.sliderWidgetContainer}>
                 <Text style={styles.widgetTitle}>Submit a payment</Text>
-                <Text style={styles.widgetHint}>Pick a date, attach a slip, then send it for approval.</Text>
+                <Text style={styles.widgetHint}>{paymentDates ? 'Tap one or more days' : 'Pick a date'}, attach a slip, then send it for approval.</Text>
 
                 <View style={styles.sliderRow}>
-                  <TouchableOpacity
-                    style={styles.sliderNavBtn}
-                    onPress={handlePrevDate}
-                    accessibilityLabel="Previous day"
-                    hitSlop={4}
-                  >
-                    <Text style={[styles.sliderNavBtnText, { marginLeft: -2 }]}>{'❮'}</Text>
-                  </TouchableOpacity>
+                  {!paymentDates && (
+                    <TouchableOpacity
+                      style={styles.sliderNavBtn}
+                      onPress={handlePrevDate}
+                      accessibilityLabel="Previous day"
+                      hitSlop={4}
+                    >
+                      <Text style={[styles.sliderNavBtnText, { marginLeft: -2 }]}>{'❮'}</Text>
+                    </TouchableOpacity>
+                  )}
 
-                  <View style={styles.sliderCenter}>
+                  <View style={[styles.sliderCenter, paymentDates && { marginHorizontal: 0 }]}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={styles.fieldLabel}>Payment date</Text>
+                      <Text style={styles.fieldLabel}>{paymentDates ? 'Payment days' : 'Payment date'}</Text>
                       {dateStatusLoading ? (
                         <ActivityIndicator size="small" color={palette.primary} />
                       ) : dateStatusError ? (
@@ -171,7 +186,7 @@ export default function DashboardScreen({
                         }}>
                           <Text style={{ fontSize: 11, fontWeight: '800', color: palette.textSecondary }}>⚠️ Error</Text>
                         </View>
-                      ) : dateStatus?.payment && dateStatus.payment.status !== 'past_due' ? (
+                      ) : paymentDates ? null : dateStatus?.payment && dateStatus.payment.status !== 'past_due' ? (
                         <View style={{
                           paddingHorizontal: 5,
                           paddingVertical: 2,
@@ -197,13 +212,25 @@ export default function DashboardScreen({
                         </View>
                       )}
                     </View>
-                    <TouchableOpacity onPress={onShowDatePicker} style={styles.sliderDateBtn} activeOpacity={0.85}>
-                      <Text style={styles.sliderDateText}>
-                        {paymentDateObj && formatDateForDisplay ? formatDateForDisplay(paymentDateObj) : ''}
-                      </Text>
-                    </TouchableOpacity>
+                    {paymentDates ? (
+                      <View pointerEvents={dateStatusLoading ? 'none' : 'auto'} style={dateStatusLoading && { opacity: 0.4 }}>
+                        <PaymentCalendar
+                          payments={payments}
+                          user={user}
+                          frequency="daily"
+                          selectedDates={paymentDates}
+                          onToggleDate={onTogglePaymentDate}
+                        />
+                      </View>
+                    ) : (
+                      <TouchableOpacity onPress={onShowDatePicker} style={styles.sliderDateBtn} activeOpacity={0.85}>
+                        <Text style={styles.sliderDateText}>
+                          {paymentDateObj && formatDateForDisplay ? formatDateForDisplay(paymentDateObj) : ''}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
 
-                    <Text style={styles.fieldLabel}>Amount</Text>
+                    <Text style={styles.fieldLabel}>{paymentDates ? 'Amount per day' : 'Amount'}</Text>
                     <TextInput
                       style={styles.amountInput}
                       value={paymentAmount}
@@ -213,6 +240,11 @@ export default function DashboardScreen({
                       placeholderTextColor={palette.textMuted}
                       accessibilityLabel="Payment amount"
                     />
+                    {paymentDates && (
+                      <Text style={styles.sliderDateText}>
+                        {paymentDates.length} {paymentDates.length === 1 ? 'day' : 'days'} · Total Rs. {(paymentDates.length * (parseFloat(paymentAmount || '0') || 0)).toFixed(2)}
+                      </Text>
+                    )}
 
                     <Text style={styles.fieldLabel}>Payment slip</Text>
                     {slipFile && (
@@ -233,23 +265,25 @@ export default function DashboardScreen({
                     </View>
 
                     <TouchableOpacity
-                      style={[styles.sliderPayBtn, isSubmitting || dateStatus?.payment?.status === 'approved' || dateStatus?.payment?.status === 'pending' ? styles.sliderPayBtnDisabled : null]}
+                      style={[styles.sliderPayBtn, cannotPay ? styles.sliderPayBtnDisabled : null]}
                       onPress={onPayNow}
                       activeOpacity={0.85}
-                      disabled={isSubmitting || dateStatus?.payment?.status === 'approved' || dateStatus?.payment?.status === 'pending'}
+                      disabled={cannotPay}
                     >
                       <Text style={styles.sliderPayBtnText}>{isSubmitting ? 'Submitting...' : 'Pay now'}</Text>
                     </TouchableOpacity>
                   </View>
 
-                  <TouchableOpacity
-                    style={styles.sliderNavBtn}
-                    onPress={handleNextDate}
-                    accessibilityLabel="Next day"
-                    hitSlop={4}
-                  >
-                    <Text style={[styles.sliderNavBtnText, { marginLeft: 2 }]}>{'❯'}</Text>
-                  </TouchableOpacity>
+                  {!paymentDates && (
+                    <TouchableOpacity
+                      style={styles.sliderNavBtn}
+                      onPress={handleNextDate}
+                      accessibilityLabel="Next day"
+                      hitSlop={4}
+                    >
+                      <Text style={[styles.sliderNavBtnText, { marginLeft: 2 }]}>{'❯'}</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
             </View>

@@ -6,6 +6,7 @@ import { radii } from '../theme/shape';
 import ScreenHeader from '../components/common/ScreenHeader';
 import EmptyState from '../components/common/EmptyState';
 import { getVehicleIcon } from '../utils/vehicleIcons';
+import { FREQUENCIES, getFrequencyLabel } from '../utils/paymentDue';
 import SelectSheet from '../components/common/SelectSheet';
 
 export default function VehiclesScreen({ 
@@ -30,6 +31,7 @@ export default function VehiclesScreen({
   const [vPlate, setVPlate] = useState('');
   const [vType, setVType] = useState('bike');
   const [vDriverId, setVDriverId] = useState('');
+  const [vFrequency, setVFrequency] = useState('daily');
   const [vPaymentAmount, setVPaymentAmount] = useState('');
   const [drivers, setDrivers] = useState<any[]>([]);
 
@@ -59,6 +61,7 @@ export default function VehiclesScreen({
     setVPlate('');
     setVType('bike');
     setVDriverId('');
+    setVFrequency('daily');
     setVPaymentAmount('');
     setModalVisible(true);
   };
@@ -69,12 +72,13 @@ export default function VehiclesScreen({
     setVPlate(vehicle.license_plate);
     setVType(vehicle.vehicle_type || 'bike');
     setVDriverId(vehicle.driver_id ? vehicle.driver_id.toString() : '');
+    setVFrequency(vehicle.payment_frequency || 'daily');
     setVPaymentAmount(vehicle.driver_payment_amount ? vehicle.driver_payment_amount.toString() : '');
     setModalVisible(true);
   };
 
   const handleSave = async () => {
-    const data: any = { id: editVehicle?.id, name: vName, license_plate: vPlate, vehicle_type: vType };
+    const data: any = { id: editVehicle?.id, name: vName, license_plate: vPlate, vehicle_type: vType, payment_frequency: vFrequency };
     if (vDriverId) data.driver_id = vDriverId;
     if (vPaymentAmount) data.driver_payment_amount = vPaymentAmount;
 
@@ -161,7 +165,7 @@ export default function VehiclesScreen({
                   <Text style={styles.pillText}>{item.license_plate}</Text>
                 </View>
                 <Text style={styles.cardSub}>Driver: {getDriverName(item.driver_id)}</Text>
-                <Text style={styles.cardSub}>Daily payment: Rs. {item.driver_payment_amount || '0.00'}</Text>
+                <Text style={styles.cardSub}>{getFrequencyLabel(item.payment_frequency)} payment: Rs. {item.driver_payment_amount || '0.00'}</Text>
               </View>
               <View style={styles.actionRow}>
                 <TouchableOpacity style={[styles.actionButton, styles.editBtn]} onPress={() => openEdit(item)} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`}>
@@ -194,7 +198,7 @@ export default function VehiclesScreen({
       {/* Add/Edit Vehicle Modal */}
       <Modal visible={modalVisible} animationType="fade" transparent={true}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <ScrollView style={[styles.modalContent, { flexGrow: 0, padding: 0 }]} contentContainerStyle={{ padding: spacing.xl }} keyboardShouldPersistTaps="handled">
             <Text style={styles.modalTitle}>{editVehicle ? 'Edit vehicle' : 'Add vehicle'}</Text>
             <Text style={styles.modalHint}>Name and plate are required. Driver assignment is optional.</Text>
             
@@ -230,7 +234,26 @@ export default function VehiclesScreen({
                 <Text style={styles.dropdownIcon}>▼</Text>
             </TouchableOpacity>
             
-            <Text style={styles.label}>Driver daily payment</Text>
+            <Text style={styles.label}>Payment type</Text>
+            <View style={styles.radioRow} accessibilityRole="radiogroup">
+              {FREQUENCIES.map(({ id, label }) => (
+                <TouchableOpacity
+                  key={id}
+                  style={styles.radioOption}
+                  onPress={() => setVFrequency(id)}
+                  activeOpacity={0.85}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: vFrequency === id }}
+                >
+                  <View style={[styles.radioCircle, vFrequency === id && styles.radioCircleActive]}>
+                    {vFrequency === id && <View style={styles.radioDot} />}
+                  </View>
+                  <Text style={styles.dropdownButtonText}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.label}>Driver {vFrequency} payment</Text>
             <TextInput style={styles.input} placeholder="e.g. 50.00" placeholderTextColor={palette.textMuted} value={vPaymentAmount} onChangeText={setVPaymentAmount} keyboardType="numeric" />
             
             <View style={styles.modalActions}>
@@ -241,7 +264,7 @@ export default function VehiclesScreen({
                 <Text style={styles.saveButtonText}>Save</Text>
               </TouchableOpacity>
             </View>
-          </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -298,6 +321,12 @@ const styles = StyleSheet.create({
   dropdownButton: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: palette.gray50, borderWidth: 1.5, borderColor: palette.border, borderRadius: radii.lg, padding: spacing.md, marginBottom: spacing.lg },
   dropdownButtonText: { fontSize: 16, color: palette.textPrimary, fontWeight: '500' },
   dropdownIcon: { fontSize: 12, color: palette.textSecondary },
+
+  radioRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg, marginBottom: spacing.sm },
+  radioOption: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  radioCircle: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: palette.borderStrong, alignItems: 'center', justifyContent: 'center' },
+  radioCircleActive: { borderColor: palette.primaryStrong },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: palette.primaryStrong },
 
   modalActions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.sm, gap: spacing.sm },
   cancelButton: { flex: 1, padding: spacing.md, alignItems: 'center', justifyContent: 'center', minHeight: 52, borderRadius: radii.pill, backgroundColor: palette.gray100 },
