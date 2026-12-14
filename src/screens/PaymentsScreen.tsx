@@ -20,6 +20,7 @@ import EmptyState from '../components/common/EmptyState';
 import SelectSheet from '../components/common/SelectSheet';
 import ImageViewer from '../components/common/ImageViewer';
 import { getVehicleIcon } from '../utils/vehicleIcons';
+import { getFrequencyLabel, isPaymentDue } from '../utils/paymentDue';
 
 export default function PaymentsScreen({
   token,
@@ -92,11 +93,12 @@ export default function PaymentsScreen({
     }
   };
 
-  const handleApprove = async (id: number) => {
+  const handleApprove = async (item: any) => {
     try {
-      const res = await fetch(`${apiUrl}/payments/${id}/approve`, {
+      const res = await fetch(`${apiUrl}/payments/${item.id}/approve`, {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        body: JSON.stringify({ ids: item.days.map((day: any) => day.id) }),
       });
       if (res.ok) {
         fetchPayments();
@@ -112,7 +114,7 @@ export default function PaymentsScreen({
   const handleToggleStatus = (item: any, newStatus: 'approved' | 'past_due') => {
     Alert.alert(
       newStatus === 'approved' ? 'Mark As Paid' : 'Mark As Unpaid',
-      `Are you sure you want to mark this date as ${newStatus === 'approved' ? 'paid' : 'unpaid'}?`,
+      `Are you sure you want to mark ${item.days.length > 1 ? `these ${item.days.length} days` : 'this date'} as ${newStatus === 'approved' ? 'paid' : 'unpaid'}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -120,29 +122,32 @@ export default function PaymentsScreen({
           style: newStatus === 'approved' ? 'default' : 'destructive',
           onPress: async () => {
             try {
-              const res = await fetch(`${apiUrl}/payments/toggle-status`, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${token}`,
-                  Accept: 'application/json',
-                },
-                body: JSON.stringify({
-                  payment_id: item.id.toString().startsWith('past_due_') ? null : item.id,
-                  driver_id: item.driver_id,
-                  payment_date: item.payment_date,
-                  status: newStatus,
-                }),
-              });
-              if (res.ok) {
-                const updatedPayment = await res.json();
-                setPayments(prev => prev.map(p => {
-                  if (p.id === item.id) return updatedPayment;
-                  return p;
-                }));
-              } else {
-                const data = await res.json();
-                Alert.alert('Error', data.message || 'Failed to update status');
+              for (const day of item.days) {
+                const res = await fetch(`${apiUrl}/payments/toggle-status`, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                    Accept: 'application/json',
+                  },
+                  body: JSON.stringify({
+                    payment_id: day.id.toString().startsWith('past_due_') ? null : day.id,
+                    driver_id: day.driver_id,
+                    payment_date: day.payment_date,
+                    status: newStatus,
+                  }),
+                });
+                if (res.ok) {
+                  const updatedPayment = await res.json();
+                  setPayments(prev => prev.map(p => {
+                    if (p.id === day.id) return updatedPayment;
+                    return p;
+                  }));
+                } else {
+                  const data = await res.json();
+                  Alert.alert('Error', data.message || 'Failed to update status');
+                  break;
+                }
               }
             } catch (err) {
               Alert.alert('Error', 'Something went wrong');
@@ -152,6 +157,19 @@ export default function PaymentsScreen({
       ]
     );
   };
+
+  // Days paid for together are saved at the same time: show them as one card until they are approved.
+  const cards: any[] = [];
+  payments.forEach(payment => {
+    const card = payment.status === 'pending'
+      ? cards.find(c => c.status === 'pending' && c.driver_id === payment.driver_id && c.updated_at === payment.updated_at)
+      : null;
+    if (card) {
+      card.days.push(payment);
+    } else {
+      cards.push({ ...payment, days: [payment] });
+    }
+  });
 
   const getSelectedVehicleName = () => {
     if (!filterVehicleId) return 'All vehicles';
@@ -280,7 +298,7 @@ export default function PaymentsScreen({
 
         {viewMode === 'list' ? (
           <FlatList
-            data={payments}
+            data={cards}
             keyExtractor={(item: any) => item.id.toString()}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
@@ -311,13 +329,14 @@ export default function PaymentsScreen({
                       <Text style={styles.pillText}>{item.status.replace('_', ' ').toUpperCase()}</Text>
                     </View>
                     <Text style={styles.cardTitle}>
-                      Rs. {parseFloat(item.amount || '0').toFixed(2)}
+                      Rs. {item.days.reduce((sum: number, day: any) => sum + parseFloat(day.amount || '0'), 0).toFixed(2)}
                     </Text>
+                    <Text style={styles.cardDetailText}>{getFrequencyLabel(item.vehicle?.payment_frequency)} payment</Text>
                   </View>
 
                   <View style={styles.cardRightCol}>
                     <View style={styles.cardDetailRow}>
-                      <Text style={styles.cardDetailText}>{item.payment_date}</Text>
+                      <Text style={styles.cardDetailText}>{item.days.length > 1 ? `${item.days.length} days` : item.payment_date}</Text>
                       <Text style={styles.cardDetailIcon}>📅</Text>
                     </View>
                     {user?.role === 'company' && (
@@ -334,6 +353,9 @@ export default function PaymentsScreen({
                     )}
                   </View>
                 </View>
+                {item.days.length > 1 && (
+                  <Text style={[styles.cardDetailText, { textAlign: 'left' }]}>{item.days.map((day: any) => day.payment_date).reverse().join(', ')}</Text>
+                )}
 
                 {user?.role === 'company' && (
                   <View style={styles.cardFooter}>
@@ -372,7 +394,7 @@ export default function PaymentsScreen({
                     {item.status === 'pending' && (
                       <TouchableOpacity
                         style={[styles.actionButton, styles.approveButton]}
-                        onPress={() => handleApprove(item.id)}
+                        onPress={() => handleApprove(item)}
                         accessibilityRole="button"
                         accessibilityLabel="Approve payment">
                         <Text style={[styles.actionButtonText, styles.approveButtonText]}>Approve</Text>
@@ -394,7 +416,12 @@ export default function PaymentsScreen({
           />
         ) : (
           <ScrollView style={{ marginBottom: 50 }}>
-            <PaymentCalendar payments={payments} user={user} selectedDriver={user?.role === 'company' ? drivers.find(d => d.id.toString() === filterDriverId) : null} />
+            <PaymentCalendar
+              payments={payments}
+              user={user}
+              selectedDriver={user?.role === 'company' ? drivers.find(d => d.id.toString() === filterDriverId) : null}
+              frequency={user?.role === 'company' ? vehicles.find(v => v.driver_id?.toString() === filterDriverId)?.payment_frequency : user?.vehicle?.payment_frequency}
+            />
           </ScrollView>
         )}
       </View>
@@ -666,7 +693,8 @@ const styles = StyleSheet.create({
     padding: 2,
   },
   dayInner: {
-    width: 36,
+    width: '100%',
+    maxWidth: 36,
     height: 36,
     borderRadius: 6,
     overflow: 'hidden',
@@ -714,8 +742,13 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: palette.danger,
   },
+  daySelected: {
+    backgroundColor: palette.textPrimary,
+    borderWidth: 0,
+  },
   calendarLegend: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     gap: spacing.md,
     marginTop: spacing.lg,
@@ -746,7 +779,9 @@ const styles = StyleSheet.create({
   },
 });
 
-function PaymentCalendar({ payments, user, selectedDriver }: { payments: any[], user: any, selectedDriver?: any }) {
+export function PaymentCalendar({ payments, user, selectedDriver, frequency, selectedDates = [], onToggleDate }: {
+  payments: any[], user: any, selectedDriver?: any, frequency?: string, selectedDates?: string[], onToggleDate?: (date: string) => void,
+}) {
   const [currentDate, setCurrentDate] = useState(new Date());
 
   const getDaysInMonth = (year: number, month: number) => new Date(year, month + 1, 0).getDate();
@@ -763,7 +798,10 @@ function PaymentCalendar({ payments, user, selectedDriver }: { payments: any[], 
   const startDateObj = targetUser?.start_date ? new Date(targetUser.start_date) : null;
 
   const canGoPrev = !startDateObj || new Date(year, month - 1, 1) >= new Date(startDateObj.getFullYear(), startDateObj.getMonth(), 1);
-  const canGoNext = new Date(year, month + 1, 1) <= new Date(today.getFullYear(), today.getMonth(), 1);
+  const monthEnd = `${year}-${String(month + 1).padStart(2, '0')}-31`;
+  const canGoNext = !!onToggleDate // days can be paid in advance
+    || payments.some(p => p.payment_date > monthEnd)
+    || new Date(year, month + 1, 1) <= new Date(today.getFullYear(), today.getMonth(), 1);
 
   const prevMonth = () => { if (canGoPrev) setCurrentDate(new Date(year, month - 1, 1)); };
   const nextMonth = () => { if (canGoNext) setCurrentDate(new Date(year, month + 1, 1)); };
@@ -790,9 +828,8 @@ function PaymentCalendar({ payments, user, selectedDriver }: { payments: any[], 
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     let status = paymentMap[dateStr];
 
-    const startDateStr = targetUser?.start_date || null;
-
-    if (!status && dateStr <= todayStr && (!startDateStr || dateStr >= startDateStr)) {
+    const isDue = isPaymentDue(dateStr, targetUser?.start_date, frequency);
+    if (!status && dateStr <= todayStr && isDue) {
       status = 'past_due';
     }
 
@@ -809,19 +846,34 @@ function PaymentCalendar({ payments, user, selectedDriver }: { payments: any[], 
       icon = '✕';
     }
 
+    const isSelected = selectedDates.includes(dateStr);
+    if (isSelected) {
+      innerStyle.push(styles.daySelected);
+      icon = null;
+    }
+    const canToggle = !!onToggleDate && (isSelected || (isDue && status !== 'approved' && status !== 'pending'));
+
     const isToday = dateStr === todayStr;
 
     cells.push(
-      <View key={d} style={styles.dayCell}>
+      <TouchableOpacity
+        key={d}
+        style={styles.dayCell}
+        disabled={!canToggle}
+        onPress={() => onToggleDate?.(dateStr)}
+        accessibilityRole={onToggleDate && 'checkbox'}
+        accessibilityLabel={onToggleDate && dateStr}
+        accessibilityState={onToggleDate && { checked: isSelected, disabled: !canToggle }}
+      >
         <View style={[...innerStyle, isToday && styles.dayToday]}>
-          <Text style={[styles.dayDateNum, isToday && styles.dayTodayNum]}>{d}</Text>
+          <Text style={[styles.dayDateNum, isToday && styles.dayTodayNum, isSelected && { color: palette.primary }]}>{d}</Text>
           {icon && (
             <Text style={[styles.dayStatusIcon, { color: status === 'approved' ? palette.success : palette.danger }]}>
               {icon}
             </Text>
           )}
         </View>
-      </View>
+      </TouchableOpacity>
     );
   }
 
@@ -831,7 +883,7 @@ function PaymentCalendar({ payments, user, selectedDriver }: { payments: any[], 
         <TouchableOpacity onPress={prevMonth} disabled={!canGoPrev}>
           <Text style={[styles.calendarNav, !canGoPrev && { opacity: 0.2 }]}>{'<'}</Text>
         </TouchableOpacity>
-        <Text style={styles.calendarTitle}>{monthNames[month]} {year}</Text>
+        <Text style={styles.calendarTitle}>{monthNames[month]} {year} · {getFrequencyLabel(frequency)}</Text>
         <TouchableOpacity onPress={nextMonth} disabled={!canGoNext}>
           <Text style={[styles.calendarNav, !canGoNext && { opacity: 0.2 }]}>{'>'}</Text>
         </TouchableOpacity>
@@ -859,6 +911,12 @@ function PaymentCalendar({ payments, user, selectedDriver }: { payments: any[], 
           </View>
           <Text style={styles.legendText}>Past Due</Text>
         </View>
+        {onToggleDate && (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDot, styles.daySelected]} />
+            <Text style={styles.legendText}>Selected</Text>
+          </View>
+        )}
       </View>
     </View>
   );
